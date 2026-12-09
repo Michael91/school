@@ -16,6 +16,12 @@ let db = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"lastName":"","profil
 let currentName = db.lastName || '';
 let game = null;
 let activeTheme = 'unicorn';
+const exerciseKinds = [
+  'counting', 'friendsOfTen', 'addition', 'neighbourSequence', 'neighbourChoice',
+  'splitToTen', 'splitToTwenty', 'mathToTwenty', 'skipCounting2', 'skipCounting5',
+  'skipCounting10', 'multiplicationSmallBasics', 'multiplicationHundredBasics',
+  'multiplicationSmallAll', 'multiplicationHundredAll'
+];
 
 const $ = (id) => document.getElementById(id);
 const screens = ['startScreen','modeScreen','mapScreen','gameScreen','resultScreen'];
@@ -60,49 +66,17 @@ function starsTotal(){ return Object.values(getProfile().scores).reduce((a,b) =>
 function isUnlocked(index){ return true; }
 
 function init(){ 
-  if(!$('switchPlayerBtn')) {
-    const btn = document.createElement('button');
-    btn.id = 'switchPlayerBtn';
-    btn.className = 'text-button';
-    btn.innerHTML = '👤 Wissel speler';
-    btn.style.marginRight = '15px';
-    btn.onclick = () => {
-      $('playerName').value = '';
-      show('startScreen');
-    };
-    const resetBtn = $('resetButton');
-    if (resetBtn && resetBtn.parentNode) {
-      resetBtn.parentNode.insertBefore(btn, resetBtn);
-    }
-  }
-
   setTheme('unicorn');
-  const profile = getProfile();
-  $('playerName').value = profile.displayName || currentName; 
   if(currentName) showModeMenu(); else show('startScreen'); 
 }
 
 function showModeMenu(){
-  const profile = getProfile();
-  for(let exercise = 1; exercise <= 11; exercise++){
+  for(let exercise = 1; exercise <= exerciseKinds.length; exercise++){
     const button = $(`level${exercise}Button`);
     if(!button) continue;
-    const previousExercise = ['counting', 'friendsOfTen', 'addition', 'neighbourSequence', 'neighbourChoice', 'splitToTen', 'splitToTwenty', 'mathToTwenty', 'skipCounting2', 'skipCounting5'][exercise - 2];
-    const isTestPlayer = getProfileKey(currentName) === 'test';
-    const unlocked = exercise === 1 || isTestPlayer || profile.practiceCompletions[previousExercise] === true;
-    button.disabled = !unlocked;
-    button.classList.toggle('is-locked', !unlocked);
-    button.setAttribute('aria-disabled', String(!unlocked));
-    let lock = button.querySelector('.mode-lock');
-    if(!unlocked && !lock){
-      lock = document.createElement('span');
-      lock.className = 'mode-lock';
-      lock.setAttribute('aria-hidden', 'true');
-      lock.textContent = '🔒';
-      button.appendChild(lock);
-    } else if(unlocked && lock){
-      lock.remove();
-    }
+    button.disabled = false;
+    button.classList.remove('is-locked');
+    button.setAttribute('aria-disabled', 'false');
   }
   show('modeScreen');
 }
@@ -312,6 +286,23 @@ function makeSplitToTwentyQuestion(){
   return makeSplitQuestion(20, 'splitToTwenty');
 }
 
+function makeMultiplicationQuestion(kind){
+  const isSmall = kind === 'multiplicationSmallBasics' || kind === 'multiplicationSmallAll';
+  const isBasics = kind === 'multiplicationSmallBasics' || kind === 'multiplicationHundredBasics';
+  const tables = isBasics ? [2, 5, 10] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const a = tables[pick(0, tables.length - 1)];
+  const maxB = isSmall ? Math.floor(20 / a) : 10;
+  const b = pick(1, maxB);
+  return {
+    kind,
+    a,
+    b,
+    answer: a * b,
+    instruction: 'Los de keersom op.',
+    hint: isBasics ? `Tel in stappen van ${a}.` : 'Denk aan de tafel die je al kent.'
+  };
+}
+
 function getQuestionSignature(question){
   switch(question.kind){
     case 'neighbourSequence':
@@ -334,6 +325,11 @@ function getQuestionSignature(question){
       return JSON.stringify([question.kind, question.a, question.b]);
     case 'mathToTwenty':
       return JSON.stringify([question.kind, question.a, question.operator, question.b]);
+    case 'multiplicationSmallBasics':
+    case 'multiplicationHundredBasics':
+    case 'multiplicationSmallAll':
+    case 'multiplicationHundredAll':
+      return JSON.stringify([question.kind, question.a, question.b]);
     case 'splitToTen':
     case 'splitToTwenty':
       return JSON.stringify([question.kind, question.total, question.given]);
@@ -385,6 +381,11 @@ function makeAlternativeQuestion(previousQuestion, question){
     question.given = 1;
     question.answer = question.total - question.given;
     question.instruction = `Splits ${question.total} in ${question.given} en ?`;
+  } else if(question.kind.startsWith('multiplication')){
+    const isSmall = question.kind === 'multiplicationSmallBasics' || question.kind === 'multiplicationSmallAll';
+    const maxB = isSmall ? Math.floor(20 / question.a) : 10;
+    question.b = previousQuestion.b >= maxB ? 1 : previousQuestion.b + 1;
+    question.answer = question.a * question.b;
   } else if(question.kind === 'counting'){
     const kinds = ['apple', 'egg', 'dice', 'rekenrek'];
     question.kind = kinds[(kinds.indexOf(previousQuestion.kind) + 1) % kinds.length];
@@ -456,7 +457,11 @@ function startPractice(kind){
     friendsOfTen: makeFriendsOfTenQuestion,
     addition: makeAdditionQuestion,
     splitToTen: makeSplitToTenQuestion,
-    splitToTwenty: makeSplitToTwentyQuestion
+    splitToTwenty: makeSplitToTwentyQuestion,
+    multiplicationSmallBasics: () => makeMultiplicationQuestion('multiplicationSmallBasics'),
+    multiplicationHundredBasics: () => makeMultiplicationQuestion('multiplicationHundredBasics'),
+    multiplicationSmallAll: () => makeMultiplicationQuestion('multiplicationSmallAll'),
+    multiplicationHundredAll: () => makeMultiplicationQuestion('multiplicationHundredAll')
   };
   const questions = makeQuestionSeries(10, (previousQuestion) =>
     kind === 'counting' ? generators[kind](previousQuestion?.kind ?? null) : generators[kind]()
@@ -474,7 +479,7 @@ function startMathToTwenty(){
 }
 
 function isStandalonePractice(){
-  return game && ['neighbourSequence', 'neighbourChoice', 'friendsOfTen', 'counting', 'addition', 'splitToTen', 'splitToTwenty', 'mathToTwenty', 'skipCounting', 'skipCounting2', 'skipCounting5', 'skipCounting10'].includes(game.kind);
+  return game && [...exerciseKinds, 'skipCounting'].includes(game.kind);
 }
 
 function getRekenrekSVG(topCount = 5, bottomCount = 0) {
@@ -594,6 +599,19 @@ function renderVisual(q){
     return;
   }
 
+  if(q.kind.startsWith('multiplication')){
+    v.innerHTML = `
+      <div class="make-ten-equation multiplication-equation" role="img" aria-label="${q.a} keer ${q.b} is gelijk aan vraagteken">
+        <span class="make-ten-given">${q.a}</span>
+        <span class="make-ten-operator">×</span>
+        <span class="make-ten-given">${q.b}</span>
+        <span class="make-ten-operator">=</span>
+        <span class="make-ten-missing">?</span>
+      </div>
+    `;
+    return;
+  }
+
   if(q.kind === 'splitToTen' || q.kind === 'splitToTwenty'){
     const counters = Array.from({length:q.given}, () => '<span class="split-counter"></span>').join('');
     const splitLabel = q.kind === 'splitToTwenty'
@@ -659,11 +677,11 @@ function renderVisual(q){
     // Visueel Tienframe: 2 rijen van 5 vakjes
     const cells = Array.from({length:10}, (_, i) => {
       const filled = i < q.answer;
-      return `<div style="width:42px; height:42px; border:2px solid #6d28d9; border-radius:10px; display:flex; align-items:center; justify-content:center; background:#faf5ff;">
-        ${filled ? '<span style="width:28px; height:28px; border-radius:50%; background:#ec4899; box-shadow:inset 0 -3px 0 #be185d;"></span>' : ''}
+      return `<div style="width:42px; height:42px; border:2px solid var(--purple); border-radius:10px; display:flex; align-items:center; justify-content:center; background:var(--paper);">
+        ${filled ? '<span style="width:28px; height:28px; border-radius:50%; background:var(--pink); box-shadow:inset 0 -3px 0 var(--purple);"></span>' : ''}
       </div>`;
     }).join('');
-    v.innerHTML = `<div style="display:grid; grid-template-columns:repeat(5, 42px); gap:6px; padding:12px; background:#fff; border:3px solid #6d28d9; border-radius:18px; box-shadow:0 6px 0 #ddd6fe;">${cells}</div>`;
+    v.innerHTML = `<div style="display:grid; grid-template-columns:repeat(5, 42px); gap:6px; padding:12px; background:var(--paper); border:3px solid var(--purple); border-radius:18px; box-shadow:0 6px 0 var(--mint);">${cells}</div>`;
   }
   else if(q.kind==='domino'){
     const left = Math.min(q.answer, 5);
@@ -739,7 +757,11 @@ function renderQuestion(){
       addition: 'Rekensommetjes tot 10',
       splitToTen: 'Splitsen tot 10',
       splitToTwenty: 'Splitsen tot 20',
-      mathToTwenty: 'Rekenen tot 20'
+      mathToTwenty: 'Rekenen tot 20',
+      multiplicationSmallBasics: 'Keersommen t/m 20 · 2, 5 en 10',
+      multiplicationHundredBasics: 'Keersommen t/m 100 · 2, 5 en 10',
+      multiplicationSmallAll: 'Keersommen t/m 20 · alle stappen',
+      multiplicationHundredAll: 'Keersommen t/m 100 · alle stappen'
     };
     const label = labels[game.kind];
     $('levelTitle').textContent = label;
@@ -977,7 +999,11 @@ function finishLevel(){
       addition: 'rekensommen',
       splitToTen: 'splitsommen tot 10',
       splitToTwenty: 'splitsommen tot 20',
-      mathToTwenty: 'sommen tot 20'
+      mathToTwenty: 'sommen tot 20',
+      multiplicationSmallBasics: 'keersommen tot en met 20 met 2, 5 en 10',
+      multiplicationHundredBasics: 'keersommen tot en met 100 met 2, 5 en 10',
+      multiplicationSmallAll: 'keersommen tot en met 20 met alle stappen',
+      multiplicationHundredAll: 'keersommen tot en met 100 met alle stappen'
     };
     const label = labels[game.kind];
     $('resultText').textContent = `Je had ${game.correct} van de ${game.questions.length} ${label} goed.`;
@@ -1005,8 +1031,7 @@ function finishLevel(){
 }
 
 $('startButton').onclick=()=>{ 
-  const inputName = $('playerName').value.trim(); 
-  currentName = inputName || 'rekenmaatje'; 
+  currentName = currentName || 'rekenmaatje'; 
   
   const profile = getProfile();
   if(!profile.displayName) profile.displayName = currentName;
@@ -1029,6 +1054,10 @@ $('level8Button').onclick = () => startMathToTwenty();
 $('level9Button').onclick = () => startSkipCounting(2);
 $('level10Button').onclick = () => startSkipCounting(5);
 $('level11Button').onclick = () => startSkipCounting(10);
+$('level12Button').onclick = () => startPractice('multiplicationSmallBasics');
+$('level13Button').onclick = () => startPractice('multiplicationHundredBasics');
+$('level14Button').onclick = () => startPractice('multiplicationSmallAll');
+$('level15Button').onclick = () => startPractice('multiplicationHundredAll');
 $('mapBackButton').onclick = () => showModeMenu();
 
 $('answerForm').onsubmit=submitAnswer; 
