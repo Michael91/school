@@ -24,7 +24,7 @@ const exerciseKinds = [
 ];
 
 const $ = (id) => document.getElementById(id);
-const screens = ['startScreen','modeScreen','mapScreen','gameScreen','resultScreen'];
+const screens = ['modeScreen','mapScreen','gameScreen','resultScreen'];
 
 function setTheme(theme){
   activeTheme = theme === 'dino' ? 'dino' : 'unicorn';
@@ -67,7 +67,10 @@ function isUnlocked(index){ return true; }
 
 function init(){ 
   setTheme('unicorn');
-  if(currentName) showModeMenu(); else show('startScreen'); 
+  currentName = currentName || 'rekenmaatje';
+  const profile = getProfile();
+  if(!profile.displayName) profile.displayName = currentName;
+  showModeMenu();
 }
 
 function showModeMenu(){
@@ -1029,16 +1032,6 @@ function finishLevel(){
   show('resultScreen'); 
   startConfetti();
 }
-
-$('startButton').onclick=()=>{ 
-  currentName = currentName || 'rekenmaatje'; 
-  
-  const profile = getProfile();
-  if(!profile.displayName) profile.displayName = currentName;
-  
-  save(); 
-  showModeMenu(); 
-};
 
 $('themeUnicornBtn').onclick = () => setTheme('unicorn');
 $('themeDinoBtn').onclick = () => setTheme('dino');
